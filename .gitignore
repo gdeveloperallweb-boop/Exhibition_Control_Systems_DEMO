@@ -1,0 +1,9 @@
+node_modules/
+.electron-userdata*/
+_site/
+.cache/
+*.log
+data/remote_config.json
+data/station_settings.json
+data/notify_config.json
+data/incidents.jsonl

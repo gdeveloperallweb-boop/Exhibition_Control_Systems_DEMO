@@ -1,0 +1,22 @@
+{
+  "name": "electric-city-ecs",
+  "productName": "Electric City ECS",
+  "version": "1.0.0",
+  "description": "Electron Desktop Exhibition Control System (ECS) for Electric City — Bldg 2 Fl 3, Science Centre for Education Ekkamai",
+  "type": "module",
+  "main": "electron/main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "start:web": "node server/index.mjs",
+    "build:pages": "node scripts/build_pages.mjs",
+    "test": "node server/selftest.mjs && node electron/smoke_runner.mjs",
+    "test:api": "node server/selftest.mjs",
+    "test:electron": "node electron/smoke_runner.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "electron": "^41.7.1"
+  }
+}

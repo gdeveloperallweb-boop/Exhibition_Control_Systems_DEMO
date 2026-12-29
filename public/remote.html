@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem("color-scheme") ?? "light dark";
+    } catch {}
+  </script>
+  <title>Remote Control — Exhibition Control Systems</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body data-app-mode="remote">
+  <p class="visually-hidden">รีโมทควบคุมนิทรรศการเมืองไฟฟ้า</p>
+  <div id="sr-live" class="visually-hidden" aria-live="assertive"></div>
+
+  <!-- หน้าจอล็อกรหัสผ่านด้วยเสียงพูด (แสดงก่อนเข้าถึงทุกเมนูในพอร์ตรีโมท) -->
+  <section id="voice-lock-overlay" class="voice-lock-overlay" hidden>
+    <div class="voice-lock-card">
+      <span class="badge badge--purple">🔒 VOICE SECURITY</span>
+      <h1 style="margin:4px 0 0;font-size:18px;font-weight:800">พูดรหัสผ่านเพื่อเข้าควบคุม</h1>
+      <button type="button" class="mic-orb-btn" id="btn-mic-speak" aria-label="แตะเพื่อพูดรหัสผ่าน">🎙</button>
+      <div id="voice-lock-status" class="muted-small" style="color:var(--accent);font-weight:700">แตะไมโครโฟนเพื่อพูดคำรหัส</div>
+
+      <form id="dictation-unlock-form" style="display:flex;gap:6px;width:100%">
+        <input type="text" class="input" id="voice-dictation-input" placeholder="หรือกดปุ่ม 🎤 บนคีย์บอร์ดมือถือพูดใส่ช่องนี้" autocomplete="off">
+        <button type="submit" class="btn btn--primary">ปลดล็อก</button>
+      </form>
+
+      <div id="pin-fallback-box" hidden style="width:100%;padding-top:8px;border-top:1px dashed var(--border)">
+        <form id="pin-unlock-form" style="display:flex;gap:6px">
+          <input type="password" class="input" id="pin-fallback-input" placeholder="รหัส PIN สำรอง">
+          <button type="submit" class="btn btn--secondary">PIN</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- แถบแจ้งเตือนจุดต้องตรวจสอบ -->
+  <section id="issue-banner" class="issue-banner" hidden aria-label="แจ้งเตือนจุดต้องตรวจสอบ">
+    <div class="issue-banner__text">
+      <span class="issue-pill">แจ้งเตือน</span>
+      <strong id="issue-banner-title"></strong>
+      <span id="issue-banner-detail"></span>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px">
+      <button type="button" class="btn btn--xs btn--danger alarm-mute-btn" id="btn-mute-active-alarm" hidden>🔇 หยุดเสียง (8s)</button>
+      <button type="button" class="btn btn--xs btn--light" id="btn-inspect-first-issue">ตรวจสอบ</button>
+    </div>
+  </section>
+
+  <!-- แถบเมนูแท็บด้านบนเหมือนใน App หลักทุกประการ ควบคุมและตั้งค่าได้ทุกอย่าง -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand__mark" aria-hidden="true">📡</div>
+      <div class="brand__stack">
+        <h1 class="brand__title">ECS Remote</h1>
+        <span id="conn-pill" class="conn-pill">ออนไลน์</span>
+      </div>
+    </div>
+
+    <div class="nav-tabs" role="tablist" aria-label="แท็บเมนูรีโมท">
+      <button type="button" role="tab" class="nav-tab is-active" id="vtab-split" aria-selected="true" data-view-mode="split" tabindex="0">⊞ มุมมองคู่</button>
+      <button type="button" role="tab" class="nav-tab" id="vtab-map" aria-selected="false" data-view-mode="map" tabindex="-1">🗺 ผังพื้น</button>
+      <button type="button" role="tab" class="nav-tab" id="vtab-lights" aria-selected="false" data-view-mode="lights" tabindex="-1">💡 ไฟ <span id="kpi-lights" class="tab-count">9/10</span></button>
+      <button type="button" role="tab" class="nav-tab" id="vtab-stations" aria-selected="false" data-view-mode="stations" tabindex="-1">🖥 เครื่องเล่น <span id="kpi-pcs" class="tab-count">13/13</span></button>
+    </div>
+
+    <div class="topbar__actions">
+      <button type="button" class="btn btn--success" id="btn-morning-start">▶ เปิดระบบ</button>
+      <button type="button" class="btn btn--warning" id="btn-evening-stop">⏹ ปิดระบบ</button>
+
+      <span class="topbar-divider" aria-hidden="true"></span>
+
+      <button type="button" class="btn btn--tesla-tab" id="btn-open-tesla-dlg">
+        <span class="status-led" id="tesla-top-led"></span>
+        <span>⚡ เทสลาคอยล์</span>
+      </button>
+
+      <button type="button" class="btn btn--remote-tab" id="btn-open-remote-dlg">
+        <span>📡 Remote</span>
+        <span class="tab-pill" id="remote-top-badge">QR</span>
+      </button>
+
+      <button type="button" class="btn btn--secondary" id="btn-open-drills">🧪 ทดสอบ</button>
+      <button type="button" class="btn btn--ghost" id="btn-open-settings" aria-label="ตั้งค่าระบบ">⚙</button>
+      <button type="button" class="btn btn--ghost" id="btn-remote-relock" title="ล็อกหน้าจอรีโมท">🔒</button>
+    </div>
+  </header>
+
+  <!-- พื้นที่ทำงานหลัก (แชร์ทุกฟีเจอร์และทุกการตั้งค่าเหมือน App หลัก 100%) -->
+  <main class="workspace" id="workspace-root" data-active-view="split">
+    <section class="map-panel" id="panel-map" aria-label="ผังโครงสร้าง Top View">
+      <div class="map-toolbar">
+        <div class="zone-chips" id="zone-filter-bar" role="group" aria-label="กรองตามพื้นที่">
+          <button type="button" class="zone-chip is-active" data-zone="ALL">All</button>
+          <button type="button" class="zone-chip" data-zone="entrance">โถงทางเข้า</button>
+          <button type="button" class="zone-chip" data-zone="zone-1">Zone 1</button>
+          <button type="button" class="zone-chip" data-zone="zone-2">Zone 2</button>
+          <button type="button" class="zone-chip" data-zone="zone-3">Zone 3</button>
+          <button type="button" class="zone-chip" data-zone="zone-4">Zone 4</button>
+        </div>
+
+        <div class="map-tools">
+          <label class="layer-toggle"><input type="checkbox" switch checked id="chk-layer-lights"> โคมไฟ</label>
+          <button type="button" class="btn btn--xs btn--ghost" id="btn-zoom-in">＋</button>
+          <button type="button" class="btn btn--xs btn--ghost" id="btn-zoom-out">－</button>
+          <button type="button" class="btn btn--xs btn--ghost" id="btn-zoom-reset">Fit</button>
+          <button type="button" class="btn btn--xs btn--secondary" id="btn-export-svg">⬇ SVG</button>
+        </div>
+      </div>
+
+      <div class="svg-stage" id="svg-stage">
+        <svg id="topview-svg" viewBox="0 0 2820 1320" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <radialGradient id="glow-downlight" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#fde047" stop-opacity="0.65"/>
+              <stop offset="65%" stop-color="#f59e0b" stop-opacity="0.22"/>
+              <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="glow-tracklight" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.65"/>
+              <stop offset="65%" stop-color="#0284c7" stop-opacity="0.20"/>
+              <stop offset="100%" stop-color="#0284c7" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="glow-tesla" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#c084fc" stop-opacity="0.72"/>
+              <stop offset="65%" stop-color="#8b5cf6" stop-opacity="0.24"/>
+              <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <g id="viewport-transform">
+            <g id="map-grid"></g>
+            <g id="map-bldg"></g>
+            <g id="map-zones"></g>
+            <g id="map-lighting"></g>
+            <g id="map-passive"></g>
+            <g id="map-walls"></g>
+            <g id="map-columns"></g>
+            <g id="map-zone-labels"></g>
+            <g id="map-stations"></g>
+          </g>
+        </svg>
+
+        <div class="map-legend">
+          <span><i class="dot dot--ready"></i> พร้อม</span>
+          <span><i class="dot dot--issue"></i> ตรวจสอบ</span>
+          <span><i class="dot dot--off"></i> ปิด</span>
+          <span><i class="dot dot--tesla"></i> เทสลาคอยล์</span>
+          <span><i class="dot dot--dl"></i> Downlight</span>
+          <span><i class="dot dot--tl"></i> Tracklight</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="control-panel" id="panel-controls" aria-label="แผงควบคุมไฟและเครื่องเล่น">
+      <div class="panel-collapse-bar" id="collapse-bar-top">
+        <span class="panel-collapse-bar__label" id="kpi-ready">พร้อม 13/13 จุด</span>
+        <button type="button" class="btn btn--xs btn--ghost collapse-symbol-btn" id="btn-toggle-all-blocks" aria-expanded="true">
+          <span aria-hidden="true">⊟</span> <span>Collapse All</span>
+        </button>
+      </div>
+
+      <div class="control-scroll" id="collapsible-blocks-root">
+        <details class="ui-block" id="block-lighting" open>
+          <summary class="ui-block__summary">
+            <span class="ui-block__title">💡 ไฟแสงสว่าง</span>
+            <span class="badge" id="summary-badge-lighting">9/10</span>
+            <span class="fold-symbol" aria-hidden="true"></span>
+          </summary>
+          <div class="ui-block__body">
+            <div class="section-quick-btns">
+              <button type="button" class="btn btn--xs btn--primary" id="btn-lights-exh">โหมดจัดแสดง</button>
+              <button type="button" class="btn btn--xs btn--secondary" id="btn-lights-all-on">เปิดทั้งหมด</button>
+              <button type="button" class="btn btn--xs btn--ghost" id="btn-lights-all-off">ปิดทั้งหมด</button>
+            </div>
+            <div id="lighting-zones-grid" class="lighting-zones-grid"></div>
+          </div>
+        </details>
+
+        <details class="ui-block" id="block-stations" open>
+          <summary class="ui-block__summary">
+            <span class="ui-block__title">🖥 เครื่องเล่นและสื่อจัดแสดง</span>
+            <span class="badge badge--ok" id="summary-badge-stations">13/13</span>
+            <span class="fold-symbol" aria-hidden="true"></span>
+          </summary>
+          <div class="ui-block__body">
+            <div class="section-header">
+              <input type="search" id="station-search" class="input input--search" placeholder="ค้นหาเครื่องเล่น..." aria-label="ค้นหาเครื่องเล่น">
+              <button type="button" class="btn btn--xs btn--ghost collapse-symbol-btn" id="btn-toggle-zone-groups" aria-expanded="true">
+                <span aria-hidden="true">⊟</span> <span>Collapse</span>
+              </button>
+            </div>
+            <div id="stations-container" class="stations-container"></div>
+          </div>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast-region" class="toast-region" role="region" aria-label="แจ้งผลการสั่งงาน"></div>
+
+  <!-- POPUP 1: เวทีสาธิตเทสลาคอยล์ (ขนาดใหญ่ชัดเจน กดง่าย) -->
+  <dialog id="tesla-dialog" closedby="any" aria-labelledby="tsl-dlg-title" class="dialog--tesla">
+    <div class="st-dlg-header">
+      <div class="tesla-header-title">
+        <h1 id="tsl-dlg-title" class="dialog-title" style="margin:0;font-size:20px">⚡ เวทีสาธิตเทสลาคอยล์</h1>
+        <span class="badge badge--ok tesla-badge-lg" id="tsl-mode-badge">พร้อม</span>
+        <span class="tesla-timer-pill" id="tsl-timer">00:00</span>
+      </div>
+      <form method="dialog">
+        <button value="close" class="btn btn--ghost" aria-label="Close">✕ ปิด</button>
+      </form>
+    </div>
+
+    <div class="tesla-popup-grid">
+      <div class="dlg-box tesla-col-box">
+        <h3 class="dlg-box__title">วงจรนิรภัย &amp; โหมดรอบสาธิต</h3>
+        <div class="tesla-interlock-strip" id="tsl-interlock-strip"></div>
+
+        <div class="tesla-arm-row" id="tsl-arm-box">
+          <label class="form-inline" style="flex:1;font-weight:800;font-size:14px">
+            <span id="tsl-arm-text">🔒 ปลดสลักก่อนเริ่มสาธิต</span>
+            <input type="checkbox" switch id="chk-tsl-arm" style="transform:scale(1.2)">
+          </label>
+          <button type="button" class="btn btn--danger" id="btn-tsl-cutoff">🛑 ตัดไฟฉุกเฉิน</button>
+        </div>
+
+        <div class="tesla-main-btns">
+          <button type="button" class="btn btn--purple tesla-hero-btn" id="btn-tsl-start" disabled>⚡ เริ่มโหมดสาธิต</button>
+          <button type="button" class="btn btn--secondary tesla-hero-btn" id="btn-tsl-stop">💡 จบรอบสาธิต (ไฟปกติ)</button>
+        </div>
+      </div>
+
+      <div class="dlg-box tesla-col-box">
+        <h3 class="dlg-box__title">ไฟเวที • เสียงบรรยาย • คอมควบคุม</h3>
+        <div class="tesla-tiles-grid">
+          <button type="button" class="light-toggle-btn tesla-tile-btn" id="btn-tsl-dl"><strong id="lbl-tsl-dl">💡 ไฟเพดานเวที</strong></button>
+          <button type="button" class="light-toggle-btn is-track tesla-tile-btn" id="btn-tsl-tl"><strong id="lbl-tsl-tl">🌃 ไฟฉากเมือง</strong></button>
+          <button type="button" class="light-toggle-btn tesla-tile-btn" id="btn-tsl-pwr"><strong id="lbl-tsl-pwr">⚡ ไฟเตรียมพร้อมตู้</strong></button>
+          <button type="button" class="light-toggle-btn tesla-tile-btn" id="btn-tsl-aud"><strong id="lbl-tsl-aud">🔊 เสียงบรรยาย</strong></button>
+        </div>
+
+        <div class="tesla-slider-row">
+          <label for="rng-tsl-vol" style="font-size:13.5px;font-weight:800;white-space:nowrap">🔊 เสียง <span id="lbl-tsl-vol">80%</span></label>
+          <input type="range" id="rng-tsl-vol" min="0" max="100" step="5" value="80" style="flex:1">
+          <label class="layer-toggle" style="white-space:nowrap;font-size:13px">
+            <input type="checkbox" switch checked id="chk-tsl-autodim"> ปิดไฟเวทีอัตโนมัติ
+          </label>
+        </div>
+
+        <div class="tesla-pc-bar" id="tsl-pc-bar"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- POPUP 2: Remote Port (แท็บ QR | Voice | TCP) -->
+  <dialog id="remote-dialog" closedby="any" aria-labelledby="rmt-dlg-title" class="dialog--medium">
+    <div class="st-dlg-header" style="margin-bottom:8px">
+      <h1 id="rmt-dlg-title" class="dialog-title" style="margin:0">📡 Remote Port</h1>
+      <form method="dialog"><button value="close" class="btn btn--xs btn--ghost">✕</button></form>
+    </div>
+
+    <div class="sub-tabs" role="tablist" aria-label="แท็บตั้งค่า Remote Port">
+      <button type="button" role="tab" class="sub-tab is-active" id="rtab-qr" aria-selected="true" aria-controls="rpanel-qr" tabindex="0">📱 QR &amp; ลิงก์รีโมท</button>
+      <button type="button" role="tab" class="sub-tab" id="rtab-voice" aria-selected="false" aria-controls="rpanel-voice" tabindex="-1">🎙 รหัสเสียง (Voice)</button>
+      <button type="button" role="tab" class="sub-tab" id="rtab-tcp" aria-selected="false" aria-controls="rpanel-tcp" tabindex="-1">🔌 TCP Port &amp; ทดสอบ</button>
+    </div>
+
+    <div id="rpanel-qr" role="tabpanel" aria-labelledby="rtab-qr" class="tab-pane">
+      <div class="qr-preview-wrap">
+        <div id="rmt-qr-box" class="qr-svg-box"></div>
+        <div class="qr-meta">
+          <select id="rmt-ip-select" class="input" style="padding:5px 8px;font-size:12.5px"></select>
+          <code class="remote-ep-card__code" id="rmt-web-url">http://127.0.0.1:4300/remote</code>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn btn--xs btn--primary" id="btn-open-web-remote">↗ เปิดหน้ารีโมท</button>
+            <button type="button" class="btn btn--xs btn--secondary" id="btn-copy-web-remote">📋 Copy</button>
+          </div>
+          <div class="muted-small" id="rmt-lock-summary" style="color:var(--accent);font-weight:700"></div>
+        </div>
+      </div>
+    </div>
+
+    <form id="remote-config-form">
+      <div id="rpanel-voice" role="tabpanel" aria-labelledby="rtab-voice" class="tab-pane" hidden>
+        <div class="form-grid">
+          <label class="form-inline">
+            <span><strong>ล็อกรหัสผ่านด้วยเสียงพูด</strong></span>
+            <input type="checkbox" switch checked id="rmt-voice-enabled">
+          </label>
+          <div class="field-two">
+            <div class="form-field">
+              <label for="rmt-voice-lang">ภาษา</label>
+              <select id="rmt-voice-lang">
+                <option value="th-TH">ไทย (th-TH)</option>
+                <option value="en-US">English (en-US)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="rmt-token">รหัส PIN สำรอง <input type="checkbox" switch id="rmt-req-token" style="vertical-align:middle"></label>
+              <input type="text" class="input" id="rmt-token" placeholder="เช่น 2027">
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="rmt-voice-phrase">คำรหัสเสียง</label>
+            <div style="display:flex;gap:6px">
+              <input type="text" class="input" id="rmt-voice-phrase" value="เปิดระบบเมืองไฟฟ้า">
+              <button type="button" class="btn btn--xs btn--purple" id="btn-dictate-phrase">🎙 พูดตั้งคำ</button>
+              <button type="button" class="btn btn--xs btn--secondary" id="btn-test-voice-match">🔊 ทดสอบ</button>
+            </div>
+          </div>
+          <div class="remote-preset-chips">
+            <button type="button" class="preset-chip" data-voice-preset="เปิดระบบเมืองไฟฟ้า" data-lang="th-TH">เปิดระบบเมืองไฟฟ้า</button>
+            <button type="button" class="preset-chip" data-voice-preset="ศูนย์วิทยาศาสตร์เอกมัย" data-lang="th-TH">ศูนย์วิทยาศาสตร์เอกมัย</button>
+            <button type="button" class="preset-chip" data-voice-preset="Electric City" data-lang="en-US">Electric City</button>
+          </div>
+          <div class="muted-small" id="voice-test-feedback" style="color:var(--accent);font-weight:700"></div>
+          <div style="display:flex;justify-content:flex-end">
+            <button type="submit" class="btn btn--primary">💾 บันทึกการตั้งค่า</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="rpanel-tcp" role="tabpanel" aria-labelledby="rtab-tcp" class="tab-pane" hidden>
+        <div class="form-grid">
+          <div class="remote-config-row">
+            <label class="form-inline" style="flex:1">
+              <span><strong>เปิด TCP Socket Port</strong></span>
+              <input type="checkbox" switch checked id="rmt-tcp-enabled">
+            </label>
+            <label class="remote-inline-input">
+              <span>Port:</span>
+              <input type="number" class="input input--port" id="rmt-tcp-port" min="1024" max="65535" value="4310">
+            </label>
+            <button type="submit" class="btn btn--xs btn--primary">💾 บันทึก</button>
+          </div>
+          <code class="remote-ep-card__code" id="rmt-tcp-endpoint">TCP 127.0.0.1:4310</code>
+          <div class="muted-small" id="rmt-clients-status">เชื่อมต่อ 0 เครื่อง</div>
+          <div class="remote-preset-chips">
+            <button type="button" class="preset-chip" data-rmt-cmd="STATUS">STATUS</button>
+            <button type="button" class="preset-chip" data-rmt-cmd="LIGHT entrance all ON">LIGHT entrance all ON</button>
+            <button type="button" class="preset-chip" data-rmt-cmd="TESLA DEMO_START">TESLA DEMO_START</button>
+            <button type="button" class="preset-chip" data-rmt-cmd="PC st-z2-ar ON">PC st-z2-ar ON</button>
+          </div>
+          <div class="remote-tester-input-row">
+            <input type="text" class="input" id="rmt-test-input" value="STATUS">
+            <button type="button" class="btn btn--xs btn--secondary" id="btn-run-rmt-test">▶ Send</button>
+          </div>
+          <pre class="remote-test-output" id="rmt-test-output" hidden></pre>
+          <div id="rmt-recent-log" class="remote-log-list"></div>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- POPUP 3: ตั้งค่าเครื่องเล่นทางไกลครบทุกจุด -->
+  <dialog id="station-dialog" closedby="any" aria-labelledby="st-dlg-title" class="dialog--wide">
+    <div class="st-dlg-header">
+      <div>
+        <span class="badge" id="st-dlg-zone">Zone 1</span>
+        <h1 id="st-dlg-title" class="dialog-title" style="margin:4px 0 2px">ชื่อจุดจัดแสดง</h1>
+        <p id="st-dlg-sub" class="muted-small" style="margin:0"></p>
+      </div>
+      <form method="dialog"><button value="close" class="btn btn--xs btn--ghost">✕</button></form>
+    </div>
+    <div id="st-dlg-body" class="st-dlg-grid"></div>
+  </dialog>
+
+  <!-- POPUP 4: ยืนยันการเปิด/ปิดระบบ -->
+  <dialog id="confirm-dialog" aria-labelledby="confirm-dialog-title">
+    <h1 id="confirm-dialog-title" class="dialog-title">ยืนยันคำสั่ง</h1>
+    <p id="confirm-dialog-desc" class="dialog-desc"></p>
+    <form method="dialog" class="dialog-actions">
+      <button value="cancel" class="btn btn--ghost" autofocus>ยกเลิก</button>
+      <button value="confirm" class="btn btn--primary">ยืนยัน</button>
+    </form>
+  </dialog>
+
+  <!-- POPUP 5: ทดสอบอาการขัดข้อง -->
+  <dialog id="drill-dialog" closedby="any" aria-labelledby="drill-dialog-title">
+    <div class="st-dlg-header">
+      <h1 id="drill-dialog-title" class="dialog-title" style="margin:0">🧪 ทดสอบอาการขัดข้อง</h1>
+      <form method="dialog"><button value="close" class="btn btn--xs btn--ghost">✕</button></form>
+    </div>
+    <div class="drill-grid">
+      <button type="button" class="drill-card" data-drill="tesla_interlock_open"><strong>1. ประตูนิรภัยเทสลาคอยล์เปิด</strong><span>ตัดโหมดสาธิตอัตโนมัติ</span></button>
+      <button type="button" class="drill-card" data-drill="ar_camera_unplugged"><strong>2. กล้อง AR สายหลุด (Zone 2)</strong><span>แจ้งเตือนอุปกรณ์ไม่เชื่อมต่อ</span></button>
+      <button type="button" class="drill-card" data-drill="z3_projector_disconnected"><strong>3. โปรเจคเตอร์หลุด (Zone 3)</strong><span>โปรเจคเตอร์ตัวที่ 1 ขาดการติดต่อ</span></button>
+      <button type="button" class="drill-card" data-drill="race_app_frozen"><strong>4. แอปสนามแข่งค้าง (Zone 1)</strong><span>ทดสอบรีสตาร์ทแอปทางไกล</span></button>
+      <button type="button" class="drill-card" data-drill="kiosk_touch_unplugged"><strong>5. สาย USB Touch หลุด (Zone 2)</strong><span>ตู้โรงไฟฟ้า 6 ประเภท</span></button>
+      <button type="button" class="drill-card" data-drill="vr_motion_unplugged"><strong>6. ฐานเก้าอี้ VR หลุด (Zone 4)</strong><span>สลับโหมดชมเฉพาะภาพได้</span></button>
+    </div>
+    <div class="dialog-actions dialog-actions--between">
+      <button type="button" class="btn btn--success" id="btn-drill-clear">✓ คืนค่าปกติทุกจุด</button>
+    </div>
+  </dialog>
+
+  <!-- POPUP 6: ตั้งค่าระบบและแจ้งเตือน -->
+  <dialog id="settings-dialog" closedby="any" aria-labelledby="settings-dialog-title">
+    <div class="st-dlg-header">
+      <h1 id="settings-dialog-title" class="dialog-title" style="margin:0">⚙ ตั้งค่าระบบ</h1>
+      <form method="dialog"><button value="close" class="btn btn--xs btn--ghost">✕</button></form>
+    </div>
+
+    <fieldset class="settings-fieldset">
+      <legend>เสียงแจ้งเตือนเหตุขัดข้อง (วน 8 วินาที)</legend>
+      <label class="field-row">
+        <span>เปิดเสียงเตือนเมื่อเกิดเหตุขัดข้อง</span>
+        <input type="checkbox" switch checked id="cfg-sound-enabled">
+      </label>
+      <div class="field-row" style="gap:10px">
+        <span>ระดับความดัง: <strong id="lbl-sound-vol">80%</strong></span>
+        <input type="range" id="cfg-sound-vol" min="15" max="100" step="5" value="80" style="max-width:190px;flex:1">
+      </div>
+      <div class="settings-test-row">
+        <button type="button" class="btn btn--xs btn--warning" id="btn-test-alarm">🔊 ทดสอบเสียงเตือน (8 วินาที)</button>
+        <button type="button" class="btn btn--xs btn--ghost" id="btn-stop-test-alarm">🔇 หยุดเสียง</button>
+      </div>
+    </fieldset>
+
+    <fieldset class="settings-fieldset">
+      <legend>โหมดสี (Theme)</legend>
+      <div class="radio-row">
+        <label><input type="radio" name="scheme-opt" value="system"> ตามระบบ (<span id="os-scheme-hint">Auto</span>)</label>
+        <label><input type="radio" name="scheme-opt" value="dark"> โหมดมืด (Dark)</label>
+        <label><input type="radio" name="scheme-opt" value="light"> โหมดสว่าง (Light)</label>
+      </div>
+    </fieldset>
+
+    <fieldset class="settings-fieldset">
+      <legend>แจ้งเตือนเข้ามือถือ (Webhook / Telegram)</legend>
+      <label class="field-row">
+        <span>เปิดส่งแจ้งเตือนอัตโนมัติ</span>
+        <input type="checkbox" switch id="cfg-notify-enabled">
+      </label>
+      <label class="field-stack">
+        <span>Webhook URL</span>
+        <input type="url" class="input" id="cfg-webhook-url" placeholder="https://example.com/webhook">
+      </label>
+      <div class="field-two">
+        <label class="field-stack">
+          <span>Telegram Bot Token</span>
+          <input type="password" class="input" id="cfg-tg-token" placeholder="123456:ABC...">
+        </label>
+        <label class="field-stack">
+          <span>Telegram Chat ID</span>
+          <input type="text" class="input" id="cfg-tg-chat" placeholder="-100123456">
+        </label>
+      </div>
+      <div class="settings-test-row">
+        <button type="button" class="btn btn--xs btn--secondary" id="btn-test-webhook">ทดสอบส่ง</button>
+        <span id="webhook-test-status" class="muted-small"></span>
+      </div>
+    </fieldset>
+
+    <div class="settings-links">
+      <div id="desktop-runtime-info" class="muted-small" hidden></div>
+      <button type="button" class="btn btn--xs btn--secondary" id="btn-open-fp-folder" hidden>📂 โฟลเดอร์ผังลายเส้น</button>
+    </div>
+
+    <div class="dialog-actions">
+      <button type="button" class="btn btn--primary" id="btn-save-settings">💾 บันทึก</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
